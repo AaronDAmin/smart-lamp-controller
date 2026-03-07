@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "SmartLight Home",
+    "slug": "smartlight-home",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#121212"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "android": {
+      "package": "com.smartlight.home"
+    },
+    "plugins": [
+      "expo-asset"
+    ]
+  }
+}
