@@ -1,5 +1,6 @@
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react';
 import {toggleLampOnEsp32} from '../services/esp32Api';
+import {flushAnalyticsIfNeeded, trackAnalyticsEvent} from '../services/analyticsService';
 import {
   deleteLampById,
   deleteRoomById,
@@ -34,8 +35,17 @@ export const LampProvider = ({children}) => {
       try {
         await toggleLampOnEsp32(targetBaseUrl, cmd.lamp_id, !!cmd.target_state);
         await markCommandSuccess(cmd.id);
+        await trackAnalyticsEvent('pending_command_synced', {
+          lamp_id: cmd.lamp_id,
+          target_state: !!cmd.target_state,
+        });
       } catch (error) {
         await markCommandFailure(cmd.id, error?.message);
+        await trackAnalyticsEvent('pending_command_failed', {
+          lamp_id: cmd.lamp_id,
+          target_state: !!cmd.target_state,
+          error: error?.message || 'unknown_error',
+        });
       }
     }
   }, [baseUrl]);
@@ -58,6 +68,7 @@ export const LampProvider = ({children}) => {
       setIsReady(true);
 
       await syncPendingCommands(storedBaseUrl || 'http://192.168.1.100');
+      await flushAnalyticsIfNeeded({force: true});
     };
 
     boot();
@@ -69,6 +80,9 @@ export const LampProvider = ({children}) => {
   const setBaseUrl = useCallback(async (nextBaseUrl) => {
     setBaseUrlState(nextBaseUrl);
     await setSetting('esp32_base_url', nextBaseUrl);
+    await trackAnalyticsEvent('esp32_base_url_updated', {
+      base_url: nextBaseUrl,
+    });
     await syncPendingCommands(nextBaseUrl);
   }, [syncPendingCommands]);
 
@@ -84,12 +98,23 @@ export const LampProvider = ({children}) => {
       prev.map((item) => (item.id === lampId ? updatedLamp : item)),
     );
     await upsertLamp(updatedLamp);
+    await trackAnalyticsEvent('lamp_toggled', {
+      lamp_id: lampId,
+      state_from: lamp.isOn,
+      state_to: nextState,
+      source: 'user',
+    });
 
     try {
       await toggleLampOnEsp32(baseUrl, lampId, nextState);
       await syncPendingCommands(baseUrl);
     } catch (error) {
       await enqueuePendingCommand(lampId, nextState, error?.message);
+      await trackAnalyticsEvent('lamp_toggle_queued', {
+        lamp_id: lampId,
+        target_state: nextState,
+        error: error?.message || 'network_error',
+      });
     }
   }, [lamps, baseUrl, syncPendingCommands]);
 
@@ -117,6 +142,11 @@ export const LampProvider = ({children}) => {
     };
     setLamps((prev) => [...prev, lamp]);
     await upsertLamp(lamp);
+    await trackAnalyticsEvent('lamp_added', {
+      lamp_id: lamp.id,
+      x: lamp.x,
+      y: lamp.y,
+    });
   }, []);
 
   const updateLamp = useCallback(async (lampId, patch) => {
@@ -138,11 +168,21 @@ export const LampProvider = ({children}) => {
   const removeLamp = useCallback(async (lampId) => {
     setLamps((prev) => prev.filter((lamp) => lamp.id !== lampId));
     await deleteLampById(lampId);
+    await trackAnalyticsEvent('lamp_removed', {
+      lamp_id: lampId,
+    });
   }, []);
 
   const addRoom = useCallback(async (room) => {
     setRooms((prev) => [...prev, room]);
     await upsertRoom(room);
+    await trackAnalyticsEvent('room_added', {
+      room_id: room.id,
+      x: room.x,
+      y: room.y,
+      width: room.width,
+      height: room.height,
+    });
   }, []);
 
   const updateRoom = useCallback(async (roomId, patch) => {
@@ -164,6 +204,9 @@ export const LampProvider = ({children}) => {
   const removeRoom = useCallback(async (roomId) => {
     setRooms((prev) => prev.filter((room) => room.id !== roomId));
     await deleteRoomById(roomId);
+    await trackAnalyticsEvent('room_removed', {
+      room_id: roomId,
+    });
   }, []);
 
   const stats = useMemo(() => {

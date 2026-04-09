@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "schema_version": 1,
+  "received": 100,
+  "accepted": 100,
+  "rejected": 0,
+  "accepted_ids": [
+    "evt_1741310023000_876543",
+    "evt_1741310030000_345678"
+  ],
+  "rejections": []
+}

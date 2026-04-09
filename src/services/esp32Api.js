@@ -11,3 +11,28 @@ export const toggleLampOnEsp32 = async (baseUrl, lampId, turnOn) => {
   }
   return true;
 };
+
+const fetchJson = async (url) => {
+  const response = await fetch(url, {method: 'GET'});
+  if (!response.ok) {
+    throw new Error(`ESP32 request failed: ${response.status}`);
+  }
+  return response.json();
+};
+
+export const getAutoStatusFromEsp32 = async (baseUrl) => {
+  return fetchJson(`${baseUrl}/auto/status`);
+};
+
+export const setAutoEnabledOnEsp32 = async (baseUrl, enabled) => {
+  const endpoint = `${baseUrl}/auto/${enabled ? 'on' : 'off'}`;
+  return fetchJson(endpoint);
+};
+
+export const setAutoConfigOnEsp32 = async (baseUrl, {start, end, threshold}) => {
+  const endpoint =
+    `${baseUrl}/auto/config?start=${encodeURIComponent(start)}` +
+    `&end=${encodeURIComponent(end)}` +
+    `&threshold=${encodeURIComponent(threshold)}`;
+  return fetchJson(endpoint);
+};

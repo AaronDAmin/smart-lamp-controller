@@ -75,6 +75,27 @@ export const initDatabase = async () => {
       retries INTEGER NOT NULL DEFAULT 0,
       last_error TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id TEXT PRIMARY KEY NOT NULL,
+      event_type TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      synced INTEGER NOT NULL DEFAULT 0,
+      synced_at TEXT,
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS analytics_sync_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      last_attempt_at TEXT,
+      last_success_at TEXT,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_analytics_unsynced
+      ON analytics_events (synced, created_at);
   `);
 
   const lampsCount = await db.getFirstAsync('SELECT COUNT(*) AS count FROM lamps');
@@ -266,4 +287,142 @@ export const getAuthSession = async () => {
     'SELECT user_email FROM auth_session WHERE id = 1',
   );
   return row?.user_email || null;
+};
+
+export const getOrCreateDeviceId = async () => {
+  const existing = await getSetting('analytics_device_id');
+  if (existing) {
+    return existing;
+  }
+  const generated = `dev_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
+  await setSetting('analytics_device_id', generated);
+  return generated;
+};
+
+export const insertAnalyticsEvent = async (eventType, payload) => {
+  const db = await getDb();
+  const eventId = `evt_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
+  await db.runAsync(
+    `INSERT INTO analytics_events (id, event_type, payload_json, synced, retry_count)
+     VALUES (?, ?, ?, 0, 0)`,
+    [eventId, eventType, JSON.stringify(payload || {})],
+  );
+  return eventId;
+};
+
+export const countUnsyncedAnalyticsEvents = async () => {
+  const db = await getDb();
+  const row = await db.getFirstAsync(
+    'SELECT COUNT(*) AS count FROM analytics_events WHERE synced = 0',
+  );
+  return Number(row?.count || 0);
+};
+
+export const getUnsyncedAnalyticsEvents = async (limit = 100) => {
+  const db = await getDb();
+  const rows = await db.getAllAsync(
+    `SELECT id, event_type, payload_json, created_at, retry_count
+     FROM analytics_events
+     WHERE synced = 0
+     ORDER BY created_at ASC
+     LIMIT ?`,
+    [limit],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    eventType: row.event_type,
+    payload: JSON.parse(row.payload_json || '{}'),
+    createdAt: row.created_at,
+    retryCount: row.retry_count || 0,
+  }));
+};
+
+export const markAnalyticsEventsSynced = async (eventIds) => {
+  if (!eventIds || eventIds.length === 0) {
+    return;
+  }
+  const db = await getDb();
+  const placeholders = eventIds.map(() => '?').join(',');
+  await db.runAsync(
+    `UPDATE analytics_events
+     SET synced = 1, synced_at = CURRENT_TIMESTAMP, last_error = NULL
+     WHERE id IN (${placeholders})`,
+    eventIds,
+  );
+};
+
+export const markAnalyticsEventsFailed = async (eventIds, errorMessage) => {
+  if (!eventIds || eventIds.length === 0) {
+    return;
+  }
+  const db = await getDb();
+  const placeholders = eventIds.map(() => '?').join(',');
+  await db.runAsync(
+    `UPDATE analytics_events
+     SET retry_count = retry_count + 1, last_error = ?
+     WHERE id IN (${placeholders})`,
+    [String(errorMessage || 'unknown_error'), ...eventIds],
+  );
+};
+
+export const getAnalyticsLastSuccessAt = async () => {
+  const db = await getDb();
+  const row = await db.getFirstAsync(
+    'SELECT last_success_at FROM analytics_sync_state WHERE id = 1',
+  );
+  return row?.last_success_at || null;
+};
+
+export const setAnalyticsSyncAttempt = async () => {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO analytics_sync_state (id, last_attempt_at, updated_at)
+     VALUES (1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+     ON CONFLICT(id) DO UPDATE SET
+       last_attempt_at = CURRENT_TIMESTAMP,
+       updated_at = CURRENT_TIMESTAMP`,
+  );
+};
+
+export const setAnalyticsSyncSuccess = async () => {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO analytics_sync_state (id, last_attempt_at, last_success_at, updated_at)
+     VALUES (1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+     ON CONFLICT(id) DO UPDATE SET
+       last_attempt_at = CURRENT_TIMESTAMP,
+       last_success_at = CURRENT_TIMESTAMP,
+       updated_at = CURRENT_TIMESTAMP`,
+  );
+};
+
+export const getAnalyticsDebugSnapshot = async () => {
+  const db = await getDb();
+
+  const unsynced = await db.getFirstAsync(
+    'SELECT COUNT(*) AS count FROM analytics_events WHERE synced = 0',
+  );
+  const synced = await db.getFirstAsync(
+    'SELECT COUNT(*) AS count FROM analytics_events WHERE synced = 1',
+  );
+  const failed = await db.getFirstAsync(
+    'SELECT COUNT(*) AS count FROM analytics_events WHERE last_error IS NOT NULL',
+  );
+  const retries = await db.getFirstAsync(
+    'SELECT COALESCE(SUM(retry_count), 0) AS total FROM analytics_events',
+  );
+  const syncState = await db.getFirstAsync(
+    `SELECT last_attempt_at, last_success_at
+     FROM analytics_sync_state
+     WHERE id = 1`,
+  );
+
+  return {
+    unsynced_count: Number(unsynced?.count || 0),
+    synced_count: Number(synced?.count || 0),
+    failed_count: Number(failed?.count || 0),
+    retry_total: Number(retries?.total || 0),
+    last_attempt_at: syncState?.last_attempt_at || null,
+    last_success_at: syncState?.last_success_at || null,
+  };
 };
