@@ -11,8 +11,6 @@ A React Native (Expo) mobile app to control home lamps via an ESP32 microcontrol
 
 ## Screenshots
 
-![Interface de l'application SmartLight Home](public/Interface%20de%20l'application%20SmartLight%20Home.png)
-
 ![Plan interactif — SmartLight Home](public/img.png)
 
 ---
