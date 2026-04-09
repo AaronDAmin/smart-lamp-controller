@@ -11,7 +11,9 @@ A React Native (Expo) mobile app to control home lamps via an ESP32 microcontrol
 
 ## Screenshots
 
-> Add screenshots of your app here (Home, Floor Plan, Lamps, Energy, Settings tabs).
+![Interface de l'application SmartLight Home](public/Interface%20de%20l'application%20SmartLight%20Home.png)
+
+![Plan interactif — SmartLight Home](public/img.png)
 
 ---
 
@@ -82,7 +84,7 @@ SmartLightHome/
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/your-username/SmartLightHome.git
+git clone  https://github.com/AaronDAmin/smart-lamp-controller.git
 cd SmartLightHome
 
 # 2. Install dependencies
